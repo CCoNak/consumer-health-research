@@ -274,7 +274,7 @@ function SplashScreen({ config, onStart, loading, error }) {
     <div className="splash">
       <div className="splash-container">
         <header className="splash-header">
-          <h1>🏥 PHA Portal</h1>
+          <h1>🏥 CCoNak's Personal Health Agent</h1>
           <p className="subtitle">Personal Health Agent</p>
         </header>
 
