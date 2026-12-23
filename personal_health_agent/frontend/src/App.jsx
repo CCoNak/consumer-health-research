@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import SplashScreen from './components/SplashScreen'
 import ChatInterface from './components/ChatInterface'
 import './App.css'
@@ -8,6 +8,7 @@ const API_BASE = '/api'
 const ACTIVE_SESSION_KEY = 'pha_active_session'
 
 function App() {
+  const deepseekKey = useRef(null)
   const [config, setConfig] = useState(null)
   const [session, setSession] = useState(null)
   const [userId, setUserId] = useState('test')
@@ -115,6 +116,7 @@ function App() {
       }
       const data = await res.json()
       setSession(data)
+      deepseekKey.current = sessionConfig.deepseek_api_key || null
       saveActiveSession(data, sessionConfig.user_id)
       setLoading(false)
     } catch (err) {
@@ -124,6 +126,7 @@ function App() {
   }
 
   const endSession = async () => {
+    deepseekKey.current = null
     if (session) {
       try {
         await fetch(`${API_BASE}/sessions/${session.session_id}`, {
@@ -140,7 +143,15 @@ function App() {
   const handleRefresh = async () => {
     if (!session) return
 
-    const sessionConfig = session.config
+    const sessionConfig = { ...session.config }
+    if (sessionConfig.provider === 'deepseek' && !config?.user_study_mode) {
+      if (!deepseekKey.current) {
+        await endSession()
+        setError('Re-enter the DeepSeek key after a page reload.')
+        return
+      }
+      sessionConfig.deepseek_api_key = deepseekKey.current
+    }
     setError(null)
     setLoading(true)
 
@@ -174,6 +185,7 @@ function App() {
       const data = await res.json()
       setSession(data)
       setUserId(sessionConfig.user_id || data?.config?.user_id || 'test')
+      deepseekKey.current = sessionConfig.deepseek_api_key || null
       saveActiveSession(data, sessionConfig.user_id)
     } catch (err) {
       setSession(null)

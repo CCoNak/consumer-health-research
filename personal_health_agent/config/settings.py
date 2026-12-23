@@ -32,11 +32,12 @@ DEFAULT_POPULATION_PATH = DEFAULT_DATA_DIR / "population_percentiles.csv"
 # =============================================================================
 
 # Supported LLM backends
-LLMBackend = Literal["gemini", "openai", "anthropic"]
+LLMBackend = Literal["gemini", "openai", "anthropic", "deepseek"]
 
 # Default model names for each backend
 DEFAULT_MODELS = {
     "gemini": "models/gemini-3.1-flash-lite-preview",
+    "deepseek": "deepseek-flash",
     "openai": "gpt-4o",
     "anthropic": "claude-sonnet-4-5-20250929",
 }
@@ -86,6 +87,7 @@ class Settings:
     
     # API keys (loaded from environment if not provided)
     gemini_api_key: Optional[str] = None
+    deepseek_api_key: Optional[str] = field(default=None, repr=False)
     openai_api_key: Optional[str] = None
     anthropic_api_key: Optional[str] = None
     
@@ -150,6 +152,8 @@ class Settings:
         """Get the API key for the current LLM backend."""
         if self.llm_backend == "gemini":
             return self.gemini_api_key
+        elif self.llm_backend == "deepseek":
+            return self.deepseek_api_key or os.getenv("DEEPSEEK_API_KEY")
         elif self.llm_backend == "openai":
             return self.openai_api_key
         elif self.llm_backend == "anthropic":

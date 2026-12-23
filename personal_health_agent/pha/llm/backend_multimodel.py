@@ -265,6 +265,74 @@ class AnthropicBackend(LLMBackend):
 # Factory Function
 # =============================================================================
 
+class DeepSeekBackend(LLMBackend):
+    """Text-only DeepSeek client for PHA and its OneTwo ReAct expert."""
+
+    def __init__(self, api_key, model_name, temperature, max_tokens):
+        self._key = (api_key or os.getenv("DEEPSEEK_API_KEY") or "").strip()
+        if not self._key:
+            raise ValueError("Missing DeepSeek API key")
+        self.model_name = model_name or DEFAULT_MODELS["deepseek"]
+        self.temperature = temperature
+        self.max_tokens = max_tokens or 8192
+
+    @property
+    def provider(self):
+        return "deepseek"
+
+    def generate(self, prompt: str) -> str:
+        return self.generate_text(prompt)
+
+    def generate_text(self, prompt, *, temperature=None, max_tokens=None, stop=None,
+                      top_k=None, top_p=None, decoding_constraint=None, include_details=False):
+        import requests
+        from pha.streaming import emit_step
+
+        # Chat Completions only. No shared OpenAI client or global endpoint override.
+        emit_step("LLM", f"Calling {self.model_name}...")
+        body = {
+            "model": self.model_name,
+            "messages": [{"role": "user", "content": str(prompt)}],
+            "thinking": {"type": "disabled"},
+            "max_tokens": max_tokens or self.max_tokens,
+            "temperature": self.temperature if temperature is None else temperature,
+        }
+        if stop:
+            body["stop"] = list(stop)[:16]
+        try:
+            response = requests.post(
+                "https://api.deepseek.com/chat/completions",
+                headers={"Authorization": f"Bearer {self._key}"},
+                json=body, timeout=(10, 120), allow_redirects=False,
+            )
+        except requests.RequestException:
+            raise RuntimeError("Unable to connect to DeepSeek.") from None
+        if response.status_code != 200:
+            raise RuntimeError(f"DeepSeek HTTP {response.status_code}. Check key, balance and limits.")
+        data = response.json()
+        text = data["choices"][0]["message"]["content"]
+        if not text:
+            raise RuntimeError("DeepSeek returned empty text.")
+        for delimiter in stop or ():
+            if delimiter:
+                text = text.split(delimiter, 1)[0]
+        return (text, {"usage": data.get("usage", {})}) if include_details else text
+
+    def register(self):
+        # The domain expert uses OneTwo, while other PHA agents call generate().
+        from collections.abc import Sequence
+        from onetwo.builtins import llm
+        from onetwo.core.content import Chunk, ChunkList
+
+        def complete(prompt: str | ChunkList | Sequence[Chunk], **kwargs):
+            text = prompt if isinstance(prompt, str) else "".join(map(str, prompt))
+            kwargs.pop("healing_option", None)
+            return self.generate_text(text, **kwargs)
+
+        llm.reset_defaults()
+        llm.generate_text.configure(complete)
+
+
 def get_llm_backend(
     backend_type: Optional[ProviderType] = None,
     api_key: Optional[str] = None,
@@ -291,6 +359,8 @@ def get_llm_backend(
     # API Key resolution is handled by the backend classes mostly, 
     # but we can pass it if explicitly provided here.
     
+    if backend_type == "deepseek":
+        return DeepSeekBackend(api_key, curr_model_name, temperature, max_tokens)
     if backend_type == "gemini":
         return GeminiBackend(
             api_key=api_key,

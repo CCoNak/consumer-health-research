@@ -1169,6 +1169,9 @@ if _ONETWO_AVAILABLE:
                     threadpool_size=1,
                 )
                 backend.register()
+            elif provider == "deepseek":
+                from pha.llm.backend_multimodel import DeepSeekBackend
+                DeepSeekBackend(api_key, model_name, temperature, 4096).register()
             elif provider == "openai":
                 if not _ONETWO_OPENAI_AVAILABLE:
                     raise ValueError(
@@ -1255,6 +1258,8 @@ if _ONETWO_AVAILABLE:
                 Returns:
                     Tuple of (list of URLs, list of snippets).
                 """
+                if self.search_backend == "disabled":
+                    return [], ["Web search disabled. Do not retry or invent references."]
                 _log_tool_call("search", {"query": query, "max_results": max_results})
                 
                 urls = []
