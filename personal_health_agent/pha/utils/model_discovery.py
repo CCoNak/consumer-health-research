@@ -48,6 +48,11 @@ class ModelInfo:
 # OpenAI support works well with PHA/Parallel baselines.
 # Last updated: January 2026
 
+KNOWN_DEEPSEEK_MODELS = [
+    ModelInfo(id="deepseek-flash", name="DeepSeek Flash", provider="deepseek"),
+    ModelInfo(id="deepseek-v4-pro", name="DeepSeek V4 Pro", provider="deepseek"),
+]
+
 KNOWN_GEMINI_MODELS = [
     # Gemini 3.1 series — current default (May 2026)
     ModelInfo(
@@ -200,7 +205,7 @@ def get_anthropic_models(api_key: Optional[str] = None) -> List[ModelInfo]:
 
 
 def get_available_models(
-    provider: Literal["gemini", "openai", "anthropic"],
+    provider: Literal["gemini", "openai", "anthropic", "deepseek"],
     api_key: Optional[str] = None,
 ) -> List[ModelInfo]:
     """Get available models for a specific provider.
@@ -214,6 +219,8 @@ def get_available_models(
     """
     if provider == "gemini":
         return get_gemini_models(api_key)
+    elif provider == "deepseek":
+        return KNOWN_DEEPSEEK_MODELS
     elif provider == "openai":
         return get_openai_models(api_key)
     elif provider == "anthropic":
@@ -239,12 +246,13 @@ def list_all_models(
     """
     return {
         "gemini": get_gemini_models(gemini_key),
+        "deepseek": KNOWN_DEEPSEEK_MODELS,
         "openai": get_openai_models(openai_key),
         "anthropic": get_anthropic_models(anthropic_key),
     }
 
 
-def get_default_model(provider: Literal["gemini", "openai", "anthropic"]) -> str:
+def get_default_model(provider: Literal["gemini", "openai", "anthropic", "deepseek"]) -> str:
     """Get the default model ID for a provider.
     
     Args:
@@ -255,6 +263,7 @@ def get_default_model(provider: Literal["gemini", "openai", "anthropic"]) -> str
     """
     defaults = {
         "gemini": "models/gemini-3.1-flash-lite-preview",
+        "deepseek": KNOWN_DEEPSEEK_MODELS[0].id,
         "openai": "gpt-4o",
         "anthropic": "claude-sonnet-4-5-20250929",
     }

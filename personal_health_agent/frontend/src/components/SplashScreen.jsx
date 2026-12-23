@@ -35,6 +35,7 @@ function SplashScreen({ config, onStart, loading, error }) {
   const [persona, setPersona] = useState(savedPersona)
   const [userId, setUserId] = useState(savedUserId)
   const [apiKeys, setApiKeys] = useState({
+    deepseek: '', // Memory only. Do not persist this key.
     gemini: localStorage.getItem(STORAGE_KEYS.gemini) || '',
     openai: localStorage.getItem(STORAGE_KEYS.openai) || '',
     anthropic: localStorage.getItem(STORAGE_KEYS.anthropic) || '',
@@ -187,7 +188,8 @@ function SplashScreen({ config, onStart, loading, error }) {
     
     // PHIA doesn't support Anthropic (no OneTwo backend)
     // If currently on Anthropic when switching to PHIA, switch to Gemini
-    if (newBaseline === 'phia' && provider === 'anthropic') {
+    if ((newBaseline === 'phia' && provider === 'anthropic') ||
+        (newBaseline !== 'pha' && provider === 'deepseek')) {
       setProvider('gemini')
       const geminiModels = effectiveConfig?.models?.gemini || []
       const pro25 = geminiModels.find(m => m.id.includes('gemini-2.5-pro'))
@@ -215,6 +217,7 @@ function SplashScreen({ config, onStart, loading, error }) {
   const effectiveProvider = provider
 
   const keyInfo = {
+    deepseek: { label: 'DeepSeek', placeholder: 'sk-...', url: 'https://platform.deepseek.com/api_keys' },
     gemini: { label: 'Gemini', placeholder: 'AIza...', url: 'https://aistudio.google.com/apikey' },
     openai: { label: 'OpenAI', placeholder: 'sk-...', url: 'https://platform.openai.com/api-keys' },
     anthropic: { label: 'Anthropic', placeholder: 'sk-ant-...', url: 'https://console.anthropic.com/' },
@@ -257,9 +260,7 @@ function SplashScreen({ config, onStart, loading, error }) {
     
     // API keys: in user study mode backend injects from config file; otherwise from form
     if (!userStudyMode) {
-      if (apiKeys.gemini) sessionConfig.gemini_api_key = apiKeys.gemini
-      if (apiKeys.openai) sessionConfig.openai_api_key = apiKeys.openai
-      if (apiKeys.anthropic) sessionConfig.anthropic_api_key = apiKeys.anthropic
+      sessionConfig[provider + '_api_key'] = apiKeys[provider].trim()
       if (apiKeys.tavily) sessionConfig.tavily_api_key = apiKeys.tavily
     }
     
@@ -335,11 +336,13 @@ function SplashScreen({ config, onStart, loading, error }) {
                 const isAnthropic = p === 'anthropic'
                 // Anthropic is supported by PHA and Parallel baselines (multimodel
                 // backend), but not by PHIA (which uses OneTwo / no Anthropic backend).
-                const isDisabled = isAnthropic && baseline === 'phia'
+                const isDisabled = (isAnthropic && baseline === 'phia') ||
+                  (p === 'deepseek' && baseline !== 'pha')
 
                 let disabledReason = ''
                 if (isDisabled) {
-                  disabledReason = 'Anthropic is not supported by the PHIA baseline (OneTwo has no Anthropic backend). Use PHA or Parallel.'
+                  disabledReason = p === 'deepseek' ? 'Use PHA (Orchestrated).' :
+                    'Anthropic is not supported by the PHIA baseline (OneTwo has no Anthropic backend). Use PHA or Parallel.'
                 }
                 
                 return (
@@ -357,11 +360,12 @@ function SplashScreen({ config, onStart, loading, error }) {
                     >
                       <span className="provider-icon">
                         {p === 'gemini' && '🔷'}
+                        {p === 'deepseek' && '🐋'}
                         {p === 'openai' && '🟢'}
                         {p === 'anthropic' && '🟠'}
                       </span>
                       <span className="provider-name">
-                        {p.charAt(0).toUpperCase() + p.slice(1)}
+                        {keyInfo[p]?.label || p}
                       </span>
                     </button>
                   </div>
@@ -400,6 +404,12 @@ function SplashScreen({ config, onStart, loading, error }) {
               })}
             </select>
             {(() => {
+              if (effectiveProvider === 'deepseek') {
+                return <p className="model-availability-note">
+                  The key is not saved in browser storage. The first message calls DeepSeek
+                  and may incur API charges. Use the sample profile for testing.
+                </p>
+              }
               const hasProviderKey = !!apiKeys[effectiveProvider]
               if (!hasProviderKey) {
                 return (
@@ -469,7 +479,7 @@ function SplashScreen({ config, onStart, loading, error }) {
               <input
                 type="password"
                 placeholder={keyInfo[requiredKeyType].placeholder}
-                value={apiKeys[requiredKeyType]}
+                value={apiKeys[requiredKeyType] || ''}
                 onChange={(e) => setApiKeys({...apiKeys, [requiredKeyType]: e.target.value})}
                 className={`api-key-input ${validationError && !hasRequiredKey ? 'error' : ''}`}
               />
@@ -552,7 +562,7 @@ function SplashScreen({ config, onStart, loading, error }) {
             className="clear-data-btn"
             onClick={() => {
               Object.values(STORAGE_KEYS).forEach(key => localStorage.removeItem(key))
-              setApiKeys({ gemini: '', openai: '', anthropic: '', tavily: '' })
+              setApiKeys({ deepseek: '', gemini: '', openai: '', anthropic: '', tavily: '' })
               setProvider('gemini')
               setBaseline('pha')
               setPersona('sample')

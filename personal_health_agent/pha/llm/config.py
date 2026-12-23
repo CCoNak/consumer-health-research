@@ -8,11 +8,12 @@ import os
 from typing import Optional, Dict, Any, Literal
 
 # Provider types
-ProviderType = Literal["gemini", "openai", "anthropic"]
+ProviderType = Literal["gemini", "openai", "anthropic", "deepseek"]
 
 # Default models
 DEFAULT_MODELS = {
     "gemini": "models/gemini-3.1-flash-lite-preview",
+    "deepseek": "deepseek-flash",
     "openai": "gpt-4o",
     "anthropic": "claude-sonnet-4-5-20250929",
 }
@@ -46,7 +47,7 @@ class LLMConfig:
         """Load configuration from environment variables."""
         # Check for provider override
         env_provider = os.environ.get("PHA_LLM_PROVIDER")
-        if env_provider and env_provider.lower() in ["gemini", "openai", "anthropic"]:
+        if env_provider and env_provider.lower() in ["gemini", "openai", "anthropic", "deepseek"]:
             self._provider = env_provider.lower()
             
         # Try to find API key for the current provider
@@ -57,6 +58,7 @@ class LLMConfig:
         env_vars = {
             "gemini": "GEMINI_API_KEY",
             "openai": "OPENAI_API_KEY",
+            "deepseek": "DEEPSEEK_API_KEY",
             "anthropic": "ANTHROPIC_API_KEY",
         }
         return os.environ.get(env_vars.get(provider, ""))
@@ -78,12 +80,15 @@ class LLMConfig:
         """
         if provider:
             provider = provider.lower()
-            if provider not in ["gemini", "openai", "anthropic"]:
+            if provider not in ["gemini", "openai", "anthropic", "deepseek"]:
                 raise ValueError(f"Unknown provider: {provider}")
             
             # If switching providers, we should re-fetch API key from env unless provided
-            if provider != self._provider and not api_key:
-                api_key = self._get_env_api_key(provider)
+            if provider != self._provider:
+                # Never carry a key or a model name across provider boundaries.
+                self._api_key = None
+                self._model_name = None
+                api_key = api_key or self._get_env_api_key(provider)
             
             self._provider = provider
             

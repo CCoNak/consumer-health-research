@@ -37,6 +37,7 @@ from pha.utils.model_discovery import (
     get_anthropic_models,
     KNOWN_GEMINI_MODELS,
     KNOWN_OPENAI_MODELS,
+    KNOWN_DEEPSEEK_MODELS,
     KNOWN_ANTHROPIC_MODELS,
 )
 from pha.utils.personas import (
@@ -148,13 +149,14 @@ class ConfigResponse(BaseModel):
 
 class SessionConfig(BaseModel):
     """Configuration for creating a new session."""
-    provider: Literal["gemini", "openai", "anthropic"] = "gemini"
+    provider: Literal["gemini", "openai", "anthropic", "deepseek"] = "gemini"
     model_id: str = "models/gemini-3.1-flash-lite-preview"
     baseline: Literal["pha", "parallel", "phia"] = "pha"
     persona_id: str = "sample"
     user_id: str = "test"
     
     # API keys (optional, can use env vars)
+    deepseek_api_key: Optional[str] = Field(default=None, exclude=True, repr=False)
     gemini_api_key: Optional[str] = None
     openai_api_key: Optional[str] = None
     anthropic_api_key: Optional[str] = None
@@ -235,6 +237,8 @@ class ChatSession:
     
     def _get_api_key(self, provider: str) -> Optional[str]:
         """Get API key for provider from config or environment."""
+        if provider == "deepseek":
+            return self.config.deepseek_api_key or os.getenv("DEEPSEEK_API_KEY")
         if provider == "gemini":
             return self.config.gemini_api_key or os.environ.get("GEMINI_API_KEY")
         elif provider == "openai":
@@ -311,6 +315,7 @@ class ChatSession:
                 llm_backend=self.config.provider,
                 model_name=self.config.model_id,
                 gemini_api_key=api_key if self.config.provider == "gemini" else None,
+                deepseek_api_key=api_key if self.config.provider == "deepseek" else None,
                 openai_api_key=api_key if self.config.provider == "openai" else None,
                 anthropic_api_key=api_key if self.config.provider == "anthropic" else None,
                 tavily_api_key=tavily_key,
@@ -343,7 +348,10 @@ class ChatSession:
                 # DomainExpertAgent ReAct now supports Gemini, OpenAI, and
                 # Anthropic. The Anthropic path uses our OneTwo-compatible
                 # AnthropicAPI wrapper (pha/llm/onetwo_anthropic.py).
-                de_agent = DomainExpertAgent(tavily_api_key=tavily_key)
+                de_agent = DomainExpertAgent(
+                    tavily_api_key=tavily_key,
+                    search_backend="disabled" if provider == "deepseek" and not tavily_key else "tavily",
+                )
                 de_agent.get_agent(
                     api_key=api_key,
                     provider=provider,
@@ -559,6 +567,8 @@ async def get_config():
             )
             for m in KNOWN_GEMINI_MODELS
         ],
+        "deepseek": [ModelOption(id=m.id, name=m.name, provider=m.provider)
+                     for m in KNOWN_DEEPSEEK_MODELS],
         "openai": [
             ModelOption(
                 id=m.id,
@@ -638,7 +648,7 @@ async def get_config():
         ]
     
     return ConfigResponse(
-        providers=["gemini", "openai", "anthropic"],
+        providers=["gemini", "openai", "anthropic", "deepseek"],
         models=models,
         personas=personas,
         baselines=baselines,
@@ -676,6 +686,7 @@ class ModelsRequest(BaseModel):
 class ModelsResponse(BaseModel):
     """Response with dynamically fetched models."""
     gemini: List[ModelOption]
+    deepseek: List[ModelOption]
     openai: List[ModelOption]
     anthropic: List[ModelOption]
 
@@ -703,6 +714,7 @@ async def get_models(request: ModelsRequest):
 
     return ModelsResponse(
         gemini=[_to_option(m) for m in gemini_models],
+        deepseek=[_to_option(m) for m in KNOWN_DEEPSEEK_MODELS],
         openai=[_to_option(m) for m in openai_models],
         anthropic=[_to_option(m) for m in anthropic_models],
     )
@@ -727,13 +739,15 @@ async def create_session(config: SessionConfig):
         }
         api_keys = defaults.get("api_keys", {}) or {}
         provider = updates["provider"]
-        key = api_keys.get(provider) or api_keys.get("gemini")
+        key = api_keys.get(provider)
         if not key:
             raise HTTPException(
                 status_code=500,
                 detail=f"API key for provider '{provider}' not set in config/user_study_defaults.json",
             )
-        if provider == "gemini":
+        if provider == "deepseek":
+            updates["deepseek_api_key"] = key
+        elif provider == "gemini":
             updates["gemini_api_key"] = key
         elif provider == "openai":
             updates["openai_api_key"] = key
@@ -743,6 +757,14 @@ async def create_session(config: SessionConfig):
             updates["tavily_api_key"] = api_keys["tavily"]
         config = config.model_copy(update=updates)
     
+    if config.provider == "deepseek":
+        if config.baseline != "pha":
+            raise HTTPException(400, "DeepSeek requires PHA (Orchestrated).")
+        if config.model_id not in {m.id for m in KNOWN_DEEPSEEK_MODELS}:
+            raise HTTPException(400, "Choose a listed DeepSeek model.")
+        if not (config.deepseek_api_key or os.getenv("DEEPSEEK_API_KEY") or "").strip():
+            raise HTTPException(400, "Enter a DeepSeek API key to start a session.")
+
     # Validate persona exists
     try:
         # Just check it exists, don't load yet
@@ -972,7 +994,7 @@ async def list_sessions():
 @app.get("/models/{provider}")
 async def get_models_for_provider(provider: str):
     """Get available models for a specific provider."""
-    if provider not in ["gemini", "openai", "anthropic"]:
+    if provider not in ["gemini", "openai", "anthropic", "deepseek"]:
         raise HTTPException(status_code=400, detail="Invalid provider")
     
     models = get_available_models(provider)
